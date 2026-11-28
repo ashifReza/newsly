@@ -65,15 +65,22 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.newsly.data.AppSettings
 import com.example.newsly.ui.components.NewslyIcons
 import com.example.newsly.ui.onboarding.ThemeChooser
+import com.example.newsly.ui.weather.WeatherScreen
+import com.example.newsly.ui.markets.MarketsScreen
+import com.example.newsly.ui.markets.MarketsViewModel
+import com.example.newsly.ui.weather.WeatherViewModel
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.newsly.ui.theme.Newsly
 
 private enum class Tab(val label: String, val icon: ImageVector) {
     HOME("Home", NewslyIcons.Home),
+    WEATHER("Weather", NewslyIcons.Weather),
+    MARKETS("Markets", NewslyIcons.Markets),
     SEARCH("Search", NewslyIcons.Search),
     SAVED("Saved", NewslyIcons.Bookmark),
 }
 
-/** Home / Search / Saved tabs with a bottom bar; stories and settings open on top. */
+/** Home / Weather / Markets / Search / Saved tabs with a bottom bar; stories and settings open on top. */
 @Composable
 fun NewsApp(viewModel: NewsViewModel, appSettings: AppSettings) {
     val screens by viewModel.screens.collectAsStateWithLifecycle()
@@ -148,6 +155,8 @@ fun NewsApp(viewModel: NewsViewModel, appSettings: AppSettings) {
                             })
                         },
                     )
+                    Tab.WEATHER -> WeatherScreen(viewModel(factory = WeatherViewModel.Factory))
+                    Tab.MARKETS -> MarketsScreen(viewModel(factory = MarketsViewModel.Factory))
                     Tab.SAVED -> SavedScreen(bookmarks, storyActions = { actionsFor(it) })
                 } }
             }
@@ -182,6 +191,8 @@ fun NewsApp(viewModel: NewsViewModel, appSettings: AppSettings) {
                         saved = screen.article.url in savedUrls,
                         onBack = viewModel::closeScreen,
                         onToggleBookmark = { viewModel.toggleBookmark(screen.article) },
+                        blockAds = settings.blockAds,
+                        onToggleBlockAds = { appSettings.setBlockAds(!settings.blockAds) },
                     )
                 }
             }
@@ -237,7 +248,7 @@ private fun BottomBar(current: Tab, onSelect: (Tab) -> Unit) {
                 val on = tab == current
                 Column(
                     Modifier
-                        .width(88.dp)
+                        .width(72.dp)
                         .clickable(role = Role.Tab) { onSelect(tab) }
                         .semantics { selected = on },
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -285,6 +296,9 @@ private fun SettingsScreen(appSettings: AppSettings, settings: com.example.newsl
                 appSettings::setTextSize,
                 Modifier.padding(top = 14.dp, bottom = 28.dp),
             )
+            HorizontalDivider(color = c.line)
+            Text("Notifications", style = MaterialTheme.typography.displaySmall, color = c.ink, modifier = Modifier.padding(top = 24.dp))
+            LiveHeadlinesSettings(appSettings, settings, Modifier.padding(top = 14.dp, bottom = 28.dp))
         }
     }
 }

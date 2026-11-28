@@ -40,6 +40,11 @@ object NewslyIcons {
     val Sort = stroke("Sort", "M4 7h10", "M4 12h7", "M4 17h4", "M18 5v14", "M14.5 15.5L18 19l3.5-3.5")
     val Check = stroke("Check", "M5 12.5l4.5 4.5L19 7", width = 2.2f)
     val Globe = stroke("Globe", "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18z", "M3 12h18", "M12 3c2.5 2.7 3.5 5.7 3.5 9s-1 6.3-3.5 9c-2.5-2.7-3.5-5.7-3.5-9s1-6.3 3.5-9z")
+    val Weather = stroke(
+        "Weather", "M9 2.5v1.5", "M3.5 9H5", "M5.1 5.1l1 1", "M12.9 5.1l-1 1",
+        "M6.4 11.2A3 3 0 1 1 11.8 8", "M8 20h9a4 4 0 0 0 0-8a5 5 0 0 0-9.6 1.6A3.2 3.2 0 0 0 8 20z",
+    )
+    val Markets = stroke("Markets", "M4 20h16", "M5 15.5l4-4.5 3.5 3L19 7", "M15 7h4v4")
     val WifiOff = stroke(
         "WifiOff", "M2 2l20 20", "M8.5 16.5a5 5 0 0 1 7 0", "M5 12.6a10 10 0 0 1 5.2-2.5",
         "M19 12.6a10 10 0 0 0-2.6-1.8", "M2 8.8a15 15 0 0 1 4.2-2.6", "M22 8.8A15 15 0 0 0 11 5", "M12 20h.01",

@@ -14,7 +14,14 @@ import com.example.newsly.data.remote.GoogleNewsRss
 import com.example.newsly.data.remote.PublisherFeeds
 import com.example.newsly.data.remote.RssClient
 import com.example.newsly.data.remote.StoryImageFinder
+import com.example.newsly.data.weather.WeatherRepository
+import com.example.newsly.data.markets.MarketRepository
+import com.example.newsly.live.LiveHeadlinesSchedule
 import com.example.newsly.location.LocationProvider
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 
 class NewsApplication : Application(), ImageLoaderFactory {
@@ -25,6 +32,13 @@ class NewsApplication : Application(), ImageLoaderFactory {
         super.onCreate()
         container = AppContainer(this)
         DebugLocationReceiver.registerIfDebuggable(this, container.locationProvider)
+        // Keep the live headline in step with its settings: on/off, interests and keywords.
+        MainScope().launch {
+            container.appSettings.settings
+                .map { listOf(it.liveHeadlines, it.interests, it.keywords, it.liveScope) }
+                .distinctUntilChanged()
+                .collect { LiveHeadlinesSchedule.sync(this@NewsApplication, container.appSettings.settings.value) }
+        }
     }
 
     /**
@@ -59,4 +73,6 @@ class AppContainer(app: Application) {
     val bookmarkRepository = BookmarkRepository(BookmarkDatabase.create(app).bookmarkDao())
     val recentSearches = RecentSearches(app)
     val appSettings = AppSettings(app)
+    val weatherRepository = WeatherRepository(httpClient)
+    val marketRepository = MarketRepository(httpClient)
 }

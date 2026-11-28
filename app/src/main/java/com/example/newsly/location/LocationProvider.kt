@@ -28,9 +28,12 @@ data class UserLocation(
     val isApproximate: Boolean,
 )
 
+/** A position for weather lookups, rounded to about 1 km, with the place's name. */
+data class WeatherSpot(val latitude: Double, val longitude: Double, val placeName: String?)
+
 /**
- * Resolves the user's city and country. Only ever keeps the place name;
- * raw coordinates never leave this class.
+ * Resolves the user's city and country. Only ever keeps the place name; coordinates leave
+ * this class only for weather ([weatherSpot]), rounded to about 1 km.
  *
  * Fallback order: device location + Geocoder → SIM/network country → device locale.
  */
@@ -49,23 +52,87 @@ class LocationProvider(private val context: Context) {
     @Volatile
     var debugOverride: UserLocation? = null
 
+    /** Debug builds only: a pretend position for the Weather tab. */
+    @Volatile
+    var debugWeatherSpot: WeatherSpot? = null
+
     suspend fun currentLocation(): UserLocation {
         debugOverride?.let { return it }
         if (hasPermission()) {
-            runCatching { fromDevice() }.getOrNull()?.let { return it }
+            runCatching { fromDevice() }.getOrNull()?.let {
+                remember(it)
+                return it
+            }
         }
         return fromRegion()
     }
 
+    /**
+     * For background work (the live headline), where Android usually won't give the app a fresh
+     * position: try anyway, then fall back to the last place found while the app was open.
+     * Only the place name is kept, never coordinates.
+     */
+    suspend fun placeForBackground(): UserLocation {
+        debugOverride?.let { return it }
+        if (hasPermission()) {
+            runCatching { fromDevice() }.getOrNull()?.let {
+                remember(it)
+                return it
+            }
+        }
+        return remembered() ?: fromRegion()
+    }
+
+    /** The country (and city, if known) without waiting for a location fix: for pages that only need the country. */
+    fun quickPlace(): UserLocation = debugOverride ?: remembered() ?: fromRegion()
+
+    private val prefs get() = context.getSharedPreferences("last_place", Context.MODE_PRIVATE)
+
+    private fun remember(place: UserLocation) {
+        prefs.edit()
+            .putString("city", place.city)
+            .putString("country_code", place.countryCode)
+            .putString("country", place.countryName)
+            .apply()
+    }
+
+    private fun remembered(): UserLocation? {
+        val cc = prefs.getString("country_code", null) ?: return null
+        return UserLocation(
+            city = prefs.getString("city", null),
+            countryCode = cc,
+            countryName = prefs.getString("country", null) ?: countryName(cc),
+            isApproximate = false,
+        )
+    }
+
+    /**
+     * Where to get the weather for: the device position rounded to two decimal places (about
+     * 1 km, plenty for a forecast), or null without location permission or a fix.
+     */
+    suspend fun weatherSpot(): WeatherSpot? {
+        debugWeatherSpot?.let { return it }
+        if (!hasPermission()) return null
+        val location = runCatching { deviceFix() }.getOrNull() ?: return null
+        val name = if (Geocoder.isPresent()) {
+            reverseGeocode(location.latitude, location.longitude)?.let { it.locality ?: it.subAdminArea ?: it.adminArea }
+                ?.replace(Regex("\\s+(District|Division)$"), "")
+        } else null
+        fun round(v: Double) = Math.round(v * 100) / 100.0
+        return WeatherSpot(round(location.latitude), round(location.longitude), name)
+    }
+
+    // Low-power fix first (Wi-Fi/cell), then the last known position. Phones with network
+    // location turned off get neither, so finish with one GPS fix; with coarse permission
+    // Android still only hands the app an approximate position.
     @SuppressLint("MissingPermission") // Checked by hasPermission() before calling.
-    private suspend fun fromDevice(): UserLocation? {
-        // Low-power fix first (Wi-Fi/cell), then the last known position. Phones with network
-        // location turned off get neither, so finish with one GPS fix; with coarse permission
-        // Android still only hands the app an approximate position.
-        val location = currentFix(Priority.PRIORITY_BALANCED_POWER_ACCURACY, 6_000)
+    private suspend fun deviceFix() =
+        currentFix(Priority.PRIORITY_BALANCED_POWER_ACCURACY, 6_000)
             ?: fused.lastLocation.await()
             ?: currentFix(Priority.PRIORITY_HIGH_ACCURACY, 12_000)
-            ?: return null
+
+    private suspend fun fromDevice(): UserLocation? {
+        val location = deviceFix() ?: return null
 
         if (!Geocoder.isPresent()) return null
         val address = reverseGeocode(location.latitude, location.longitude) ?: return null

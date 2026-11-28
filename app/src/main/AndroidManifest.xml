@@ -4,6 +4,8 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- City-level accuracy is all a news feed needs. -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <!-- Only for the optional live headline in the notification drawer. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <application
         android:name=".NewsApplication"
@@ -21,6 +23,11 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Next / Refresh buttons on the live headline; only our own PendingIntents can reach it. -->
+        <receiver
+            android:name=".live.LiveHeadlinesReceiver"
+            android:exported="false" />
     </application>
 
 </manifest>

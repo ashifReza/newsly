@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import android.net.Uri
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
@@ -31,6 +32,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -43,6 +46,8 @@ import com.example.newsly.ui.theme.Newsly
 import androidx.compose.material3.TopAppBarDefaults
 import com.example.newsly.util.openArticle
 import com.example.newsly.util.shareArticle
+import com.example.newsly.web.AdBlocker
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * The publisher's page shown inside Newsly, exactly as the publisher serves it
@@ -55,12 +60,18 @@ fun ArticleWebScreen(
     saved: Boolean,
     onBack: () -> Unit,
     onToggleBookmark: () -> Unit,
+    blockAds: Boolean,
+    onToggleBlockAds: () -> Unit,
 ) {
     val context = LocalContext.current
     var webView by remember { mutableStateOf<WebView?>(null) }
     var progress by remember { mutableFloatStateOf(0f) }
     var currentUrl by remember { mutableStateOf(article.url) }
     var menuOpen by remember { mutableStateOf(false) }
+    // Read from the WebView's background thread, so it always sees the latest choice.
+    val blockAdsNow = rememberUpdatedState(blockAds)
+    val blockedCounter = remember { AtomicInteger() }
+    var blockedOnPage by remember { mutableIntStateOf(0) }
 
     fun goBack() {
         val view = webView
@@ -94,7 +105,10 @@ fun ArticleWebScreen(
                         Icon(NewslyIcons.Share, contentDescription = "Share")
                     }
                     Box {
-                        IconButton(onClick = { menuOpen = true }) {
+                        IconButton(onClick = {
+                            blockedOnPage = blockedCounter.get() // Ads can keep loading after the page has.
+                            menuOpen = true
+                        }) {
                             Icon(Icons.Default.MoreVert, contentDescription = "More")
                         }
                         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
@@ -103,6 +117,25 @@ fun ArticleWebScreen(
                                 onClick = {
                                     menuOpen = false
                                     context.openArticle(currentUrl)
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = {
+                                    Column {
+                                        Text(if (blockAds) "Ad blocker: on" else "Ad blocker: off")
+                                        Text(
+                                            if (blockAds) "$blockedOnPage blocked on this page · tap to turn off"
+                                            else "Tap to block ads and trackers",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                },
+                                onClick = {
+                                    menuOpen = false
+                                    onToggleBlockAds()
+                                    // Reload once the new setting is in place, so the page matches it.
+                                    webView?.post { webView?.reload() }
                                 },
                             )
                             DropdownMenuItem(
@@ -124,8 +157,17 @@ fun ArticleWebScreen(
                 factory = { ctx ->
                     WebView(ctx).apply {
                         configure(
-                            onProgress = { progress = it },
-                            onPageStarted = { currentUrl = it },
+                            onProgress = {
+                                progress = it
+                                blockedOnPage = blockedCounter.get()
+                            },
+                            onPageStarted = {
+                                currentUrl = it
+                                blockedCounter.set(0)
+                                blockedOnPage = 0
+                            },
+                            blockAds = { blockAdsNow.value },
+                            onBlocked = { blockedCounter.incrementAndGet() },
                         )
                         loadUrl(article.url)
                         webView = this
@@ -141,7 +183,12 @@ fun ArticleWebScreen(
 }
 
 @SuppressLint("SetJavaScriptEnabled") // News sites need JavaScript; no JS bridge is exposed.
-private fun WebView.configure(onProgress: (Float) -> Unit, onPageStarted: (String) -> Unit) {
+private fun WebView.configure(
+    onProgress: (Float) -> Unit,
+    onPageStarted: (String) -> Unit,
+    blockAds: () -> Boolean,
+    onBlocked: () -> Unit,
+) {
     settings.apply {
         javaScriptEnabled = true
         domStorageEnabled = true
@@ -156,10 +203,32 @@ private fun WebView.configure(onProgress: (Float) -> Unit, onPageStarted: (Strin
     webViewClient = object : WebViewClient() {
         override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) = onPageStarted(url)
 
-        /** Web links stay in the app; anything else (mailto:, intent:, app links) goes to the system. */
+        /** Ad blocker, network layer: ad and tracker requests get an empty reply. Runs off the main thread. */
+        override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+            if (request.isForMainFrame || !blockAds() || !AdBlocker.shouldBlock(request.url)) return null
+            onBlocked()
+            return AdBlocker.emptyResponse()
+        }
+
+        /** Ad blocker, cosmetic layer: hide the empty ad boxes. Early for a clean first paint, again once loaded. */
+        override fun onPageCommitVisible(view: WebView, url: String) {
+            if (blockAds()) view.evaluateJavascript(AdBlocker.HIDE_AD_SLOTS_JS, null)
+        }
+
+        override fun onPageFinished(view: WebView, url: String) {
+            if (blockAds()) view.evaluateJavascript(AdBlocker.HIDE_AD_SLOTS_JS, null)
+        }
+
+        /**
+         * Web links stay in the app. A few safe non-web links (mailto:, tel:, market:) go to the
+         * system, but only when the reader tapped them, so a page or ad can't open other apps
+         * on its own. Everything else (intent:, javascript:, other apps' schemes) is blocked.
+         */
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
             val uri = request.url
-            if (uri.scheme == "http" || uri.scheme == "https") return false
+            val scheme = uri.scheme?.lowercase()
+            if (scheme == "http" || scheme == "https") return false
+            if (!request.hasGesture() || scheme !in EXTERNAL_SCHEMES) return true
             runCatching {
                 view.context.startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             }
@@ -167,6 +236,9 @@ private fun WebView.configure(onProgress: (Float) -> Unit, onPageStarted: (Strin
         }
     }
 }
+
+/** Non-web link schemes a tap inside an article may hand to other apps. */
+private val EXTERNAL_SCHEMES = setOf("mailto", "tel", "sms", "market")
 
 /**
  * Google News links open a Google page that redirects to the publisher. Going

@@ -131,7 +131,9 @@ class RssClient(private val client: OkHttpClient = OkHttpClient()) {
 
         fun build(): RssItem? {
             val t = title?.trim()?.takeIf { it.isNotEmpty() } ?: return null
-            val l = link?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+            // Only web links: a story link is opened in the app's WebView, a Custom Tab or shared,
+            // so a javascript:, intent: or other-app link from a bad feed is dropped here.
+            val l = link?.trim()?.takeIf { it.toHttpUrlOrNull() != null } ?: return null
             return RssItem(
                 title = t,
                 link = l,
