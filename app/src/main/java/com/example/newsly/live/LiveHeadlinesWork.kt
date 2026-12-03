@@ -26,7 +26,7 @@ class LiveHeadlinesWorker(context: Context, params: WorkerParameters) : Coroutin
             LiveHeadlines.clear(applicationContext)
             return Result.success()
         }
-        LiveHeadlines.refresh(applicationContext, container.newsRepository, container.locationProvider, settings)
+        LiveHeadlines.refresh(applicationContext, container.newsRepository, container.locationProvider, container.storyImageFinder, settings)
         return Result.success()
     }
 }

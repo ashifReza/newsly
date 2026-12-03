@@ -4,6 +4,8 @@ import com.example.newsly.data.cache.FeedArticleEntity
 import com.example.newsly.data.cache.FeedCacheDao
 import com.example.newsly.data.cache.FeedEntity
 import com.example.newsly.data.remote.GoogleNewsRss
+import com.example.newsly.data.rank.OutletRegions
+import com.example.newsly.data.rank.StoryRanker
 import com.example.newsly.data.remote.PublisherFeeds
 import com.example.newsly.location.UserLocation
 import kotlinx.coroutines.async
@@ -43,7 +45,7 @@ class NewsRepository(
 
     /** Downloads the World feed for [category] and saves it. */
     suspend fun refreshWorld(category: Category): Feed {
-        val feed = Feed(publishers.headlines(category).tidy(max = MAX_WORLD_ARTICLES), Instant.now())
+        val feed = Feed(publishers.headlines(category).tidy(max = MAX_WORLD_ARTICLES).withTopStory(), Instant.now())
         save(worldKey(category), feed)
         return feed
     }
@@ -103,7 +105,7 @@ class NewsRepository(
         val searchNews = search.await().getOrDefault(emptyList()).filter { titleKey(it.title) !in photoTitles }
         val articles = withPhotoStories(photoNews, searchNews, MAX_ARTICLES)
         if (articles.isEmpty()) results.firstOrNull { it.isFailure }?.let { throw it.exceptionOrNull()!! }
-        articles.photoFirst()
+        articles.withTopStory()
     }
 
     private fun countryTerms(location: UserLocation) = Country.searchTerms(location.countryCode, location.countryName)
@@ -148,7 +150,7 @@ class NewsRepository(
         // Nothing to show and something failed: report the failure rather than an empty feed
         // (a country without listed outlets "succeeds" with no stories of its own).
         if (articles.isEmpty()) results.firstOrNull { it.isFailure }?.let { throw it.exceptionOrNull()!! }
-        articles.photoFirst() to scope
+        articles.withTopStory() to scope
     }
 
     /**
@@ -166,11 +168,11 @@ class NewsRepository(
     private fun List<Article>.recent(now: Instant = Instant.now()): List<Article> =
         filter { a -> a.publishedAt?.let { Duration.between(it, now) < PHOTO_STORY_MAX_AGE } ?: false }
 
-    /** Leads with the newest story that has a photo, so the feed opens on a picture when it can. */
-    private fun List<Article>.photoFirst(): List<Article> {
-        val lead = firstOrNull { it.imageUrl != null } ?: return this
-        return listOf(lead) + minus(lead)
-    }
+    /**
+     * Leads with the most significant story (see [StoryRanker]): the event the most outlets
+     * covered most prominently, recently. The rest stay newest first.
+     */
+    private fun List<Article>.withTopStory(): List<Article> = StoryRanker.withTopStoryFirst(this, OutletRegions::of)
 
     /** Headline reduced to letters and digits, for spotting the same story from two sources. */
     private fun titleKey(title: String) = title.lowercase().filter { it.isLetterOrDigit() }.take(60)

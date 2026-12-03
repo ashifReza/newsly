@@ -248,9 +248,19 @@ class PublisherFeeds(private val rss: RssClient) {
             async { runCatching { fetch(publisher, url) } }
         }.awaitAll()
         if (results.all { it.isFailure }) throw results.first().exceptionOrNull()!!
-        results.flatMap { result ->
-            result.getOrDefault(emptyList()).sortedByDescending { it.publishedAt }.take(perPublisher)
-        }
+        results.flatMap { result -> result.getOrDefault(emptyList()).pick(perPublisher) }
+    }
+
+    /**
+     * [max] stories from one outlet's feed: always its [LEADS] leading stories (the ones its editors
+     * placed first, which mark what it thinks matters most), then its newest. Taking only the
+     * newest used to drop an outlet's main story whenever it had published other things since.
+     */
+    private fun List<Article>.pick(max: Int): List<Article> {
+        if (size <= max) return this
+        val leads = sortedBy { it.rank ?: Int.MAX_VALUE }.take(minOf(LEADS, max))
+        val newest = (this - leads.toSet()).sortedByDescending { it.publishedAt }.take(max - leads.size)
+        return leads + newest
     }
 
     private suspend fun fetch(publisher: Publisher, url: String): List<Article> {
@@ -273,5 +283,6 @@ class PublisherFeeds(private val rss: RssClient) {
     private companion object {
         const val PER_PUBLISHER = 10
         const val PER_PUBLISHER_TOP = 5
+        const val LEADS = 2
     }
 }

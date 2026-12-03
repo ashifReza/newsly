@@ -38,7 +38,8 @@ Built with Kotlin and Jetpack Compose. No API key or account needed.
 
 - **World and Near you.** Top stories from about twenty outlets across every region, including BBC News, The Guardian, The New York Times, Al Jazeera, South China Morning Post, The Japan Times, CNA, The Hindu, Arab News, Africanews, Nation (Kenya), Buenos Aires Times and Euronews. Next to them is local news for your city, topped up with stories from across your country, detected from your approximate location.
 - **Any country.** Filter World to a single country, from a searchable list of every country, to see news from and about it.
-- **Sort.** Order stories by *Latest*, *Top picks* (each outlet's leading stories first, taking turns) or *By outlet*.
+- **Sort.** Order stories by *Latest*, *Top picks* (biggest stories first: the events the most outlets cover most prominently) or *By outlet*.
+- **Top story by significance, not age.** The story that leads World, Near you and the live headline is chosen by editorial consensus: stories about the same event are grouped across outlets, and each event is scored on how many outlets cover it, how prominently each places it, how many world regions they span, and how recent it is. Nothing is removed from the feed; only the order changes. See `StoryRanker.kt`.
 - **Categories.** Top, Business, Tech, Science, Health, Sports and Entertainment, for both world and local news.
 - **Search.** Results appear as you type, covering the past week across thousands of outlets, with recent searches kept for quick reuse.
 - **In-app reading.** Tap a story for a preview with its photo and summary, then read the full article on the publisher's page without leaving the app.
@@ -51,7 +52,7 @@ Built with Kotlin and Jetpack Compose. No API key or account needed.
 - **Weather.** A Weather tab with the temperature, conditions and "feels like" where you are, the next 24 hours, a 7-day forecast, humidity, wind and gusts, UV, pressure, visibility, rain, sunrise and sunset.
 - **Air quality.** The US Air Quality Index with plain-language health advice, a warning when it's due to get worse later in the day, and PM2.5, PM10, ozone, NO₂, SO₂ and CO levels.
 - **Markets.** A Markets tab that leads with the dollar, gold and silver, both on world markets and in your own currency (gold and silver per gram, and per bhori or tola in Bangladesh, India, Pakistan and Nepal). Then your country's stock market (DSEX with top gainers and losers in Bangladesh; the main index in about 30 other countries), world indices and the main cryptocurrencies. Tap anything for a chart over 1 day, 1 week, 1 month, 1 year or 5 years; touch and drag to read values.
-- **Live headline.** An optional, silent notification that keeps one story from your interests in the notification drawer, with Next and Refresh buttons. Choose worldwide stories or only ones from where you are, pick categories and add your own topics. It refreshes itself every half hour.
+- **Live headline.** An optional notification that keeps one story from your interests in the notification drawer, with Next and Refresh buttons. Choose worldwide stories or only ones from where you are, pick categories and add your own topics. It refreshes itself every half hour and plays a short chime when a new top story arrives (can be turned off).
 - **Built-in ad blocker.** Publisher pages opened in the app skip requests to about 150 ad, tracking and "sponsored stories" networks, and hide the empty ad slots left behind. It's on by default, shows how many requests it blocked on the page, and can be turned off from the page's menu.
 
 ## Tech stack
@@ -115,6 +116,7 @@ app/src/main/java/com/example/newsly/
 │   ├── bookmarks/    Room database for saved stories
 │   ├── weather/      Open-Meteo forecast and air quality
 │   ├── markets/      Market quotes and charts, DSE reader, country → index and currency
+│   ├── rank/         StoryRanker: groups stories by event and scores their significance
 │   ├── NewsRepository.kt   Show-saved-then-refresh logic, search cache
 │   ├── AppSettings.kt      Theme, accent, text size, onboarding state
 │   └── Category.kt, RecentSearches.kt, Article.kt
@@ -175,6 +177,10 @@ The same goes for the new data: Yahoo Finance's endpoint is unofficial, the DSE 
 - Gold and silver headline prices now use live spot prices instead of futures.
 - Backups for when BAJUS or a price feed is down: retry, saved rates, built-in rates, with a warning on screen.
 - Unit tests for the BAJUS parser and its fallbacks.
+- Live headline starts with the top story (the same one Home leads with) and shows its photo: a thumbnail when collapsed, the full picture when expanded. Stories without a photo show the publisher's logo.
+- A short chime (an original two-note sound, `res/raw/newsly_chime.wav`) when the live headline gets a new top story; Next and refreshes with the same story stay silent. It can be turned off in Settings.
+- Top story and *Top picks* now ranked by significance (cross-outlet coverage, placement, reach, recency) instead of recency. Each outlet's two leading stories are always kept, where before only its newest made the cut.
+- Fixed pull to refresh sometimes stopping without refreshing, when a background update (such as the location re-check on returning to the app) started at the same time. A refresh you start also retries once if it fails.
 
 ### 0.2.0
 

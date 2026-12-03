@@ -26,6 +26,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -130,6 +131,11 @@ class NewsViewModel(
     // Tracked so switching category quickly can't let an older, slower request win.
     private var worldJob: Job? = null
     private var localJob: Job? = null
+    // True while a refresh the user asked for (pull to refresh, Try again) is running. Automatic
+    // loads (the once-a-minute check, the location re-check on returning to the app) must not
+    // cancel it: that stopped the spinner and could skip the download as "fresh enough".
+    private var worldUserRefresh = false
+    private var localUserRefresh = false
 
     init {
         loadWorld()
@@ -244,6 +250,9 @@ class NewsViewModel(
     fun selectCategory(category: Category) {
         if (category == _uiState.value.category) return
         _uiState.update { it.copy(category = category, world = FeedState.Loading, local = FeedState.Loading) }
+        // The user's own choice replaces any refresh in progress.
+        worldUserRefresh = false
+        localUserRefresh = false
         loadWorld()
         loadLocal(resolveLocation = false)
     }
@@ -251,6 +260,7 @@ class NewsViewModel(
     fun selectWorldCountry(country: Country?) {
         if (country == _uiState.value.worldCountry) return
         _uiState.update { it.copy(worldCountry = country, world = FeedState.Loading) }
+        worldUserRefresh = false
         loadWorld()
     }
 
@@ -260,15 +270,32 @@ class NewsViewModel(
 
     fun refreshLocal() = loadLocal(resolveLocation = false, forceRefresh = true)
 
+    private val worldBusyWithUser get() = worldUserRefresh && worldJob?.isActive == true
+    private val localBusyWithUser get() = localUserRefresh && localJob?.isActive == true
+
+    /** A user's refresh gets one more try after a short pause: news servers often refuse a burst of requests. */
+    private suspend fun <T> withRetry(retry: Boolean, block: suspend () -> T): Result<T> {
+        val first = runCatching { block() }
+        if (first.isSuccess || !retry) return first
+        currentCoroutineContext().ensureActive()
+        delay(1_500)
+        return runCatching { block() }
+    }
+
     /** Call after the permission dialog closes, so a newly granted permission is used. */
-    fun onLocationPermissionResult() = loadLocal(resolveLocation = true)
+    fun onLocationPermissionResult() {
+        localUserRefresh = false
+        loadLocal(resolveLocation = true)
+    }
 
     /**
      * Shows the saved World feed straight away, then downloads a new one unless
      * the saved copy is still fresh. If the download fails, the saved stories stay.
      */
     private fun loadWorld(forceRefresh: Boolean = false) {
+        if (!forceRefresh && worldBusyWithUser) return
         worldJob?.cancel()
+        worldUserRefresh = forceRefresh
         worldJob = viewModelScope.launch {
             val category = _uiState.value.category
             val country = _uiState.value.worldCountry
@@ -289,7 +316,7 @@ class NewsViewModel(
                 }
             }
 
-            val result = runCatching {
+            val result = withRetry(forceRefresh) {
                 if (country == null) repository.refreshWorld(category)
                 else repository.refreshCountry(country.code, country.name, category)
             }
@@ -303,7 +330,9 @@ class NewsViewModel(
      * take a few seconds), then downloads a new one if it's stale or the user has moved.
      */
     private fun loadLocal(resolveLocation: Boolean, forceRefresh: Boolean = false) {
+        if (!forceRefresh && localBusyWithUser) return
         localJob?.cancel()
+        localUserRefresh = forceRefresh
         localJob = viewModelScope.launch {
             val category = _uiState.value.category
             _uiState.update { it.copy(localRefreshing = forceRefresh) }
@@ -326,7 +355,7 @@ class NewsViewModel(
                 return@launch
             }
 
-            val result = runCatching { repository.refreshLocal(location, category) }
+            val result = withRetry(forceRefresh) { repository.refreshLocal(location, category) }
             ensureActive()
             _uiState.update {
                 it.copy(
@@ -361,6 +390,8 @@ class NewsViewModel(
             // A momentary failure that only knows the country shouldn't replace a known city.
             if (now.isApproximate && !known.isApproximate) return@launch
             if (repository.locationKey(now) != repository.locationKey(known)) {
+                // If the user is refreshing right now, let that finish, then load the new place.
+                if (localBusyWithUser) localJob?.join()
                 _uiState.update { it.copy(location = now) }
                 loadLocal(resolveLocation = false)
             }

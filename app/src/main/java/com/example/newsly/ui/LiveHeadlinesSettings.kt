@@ -94,6 +94,18 @@ fun LiveHeadlinesSettings(appSettings: AppSettings, settings: Settings, modifier
         }
 
         if (settings.liveHeadlines) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                    Text("Sound for a new top story", style = MaterialTheme.typography.titleSmall, color = c.ink)
+                    Text("A short chime when the top story changes. Next and refreshes stay silent.", style = MaterialTheme.typography.bodySmall, color = c.muted)
+                }
+                Switch(
+                    checked = settings.liveSound,
+                    onCheckedChange = appSettings::setLiveSound,
+                    colors = SwitchDefaults.colors(checkedTrackColor = c.accent, checkedThumbColor = c.surface),
+                )
+            }
+
             Text("Stories from", style = MaterialTheme.typography.titleSmall, color = c.ink)
             PillToggle(
                 options = listOf("Worldwide", "Near me"),

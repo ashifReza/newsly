@@ -25,6 +25,8 @@ data class Settings(
     val liveHeadlines: Boolean = false,
     val interests: Set<Category> = setOf(Category.TOP),
     val liveScope: LiveScope = LiveScope.WORLD,
+    /** A short chime when the live headline gets a new top story. */
+    val liveSound: Boolean = true,
     /** Extra topics the user typed, such as "cricket" or "Bangladesh economy". */
     val keywords: List<String> = emptyList(),
 )
@@ -42,6 +44,7 @@ class AppSettings(context: Context) {
     fun setBlockAds(enabled: Boolean) = update { it.copy(blockAds = enabled) }
     fun setLiveHeadlines(enabled: Boolean) = update { it.copy(liveHeadlines = enabled) }
     fun setLiveScope(scope: LiveScope) = update { it.copy(liveScope = scope) }
+    fun setLiveSound(enabled: Boolean) = update { it.copy(liveSound = enabled) }
     fun toggleInterest(category: Category) = update {
         val new = if (category in it.interests) it.interests - category else it.interests + category
         it.copy(interests = new)
@@ -64,6 +67,7 @@ class AppSettings(context: Context) {
             .putBoolean(KEY_BLOCK_ADS, new.blockAds)
             .putBoolean(KEY_LIVE, new.liveHeadlines)
             .putString(KEY_LIVE_SCOPE, new.liveScope.name)
+            .putBoolean(KEY_LIVE_SOUND, new.liveSound)
             .putString(KEY_INTERESTS, new.interests.joinToString(",") { it.name })
             .putString(KEY_KEYWORDS, new.keywords.joinToString("\n"))
             .apply()
@@ -78,6 +82,7 @@ class AppSettings(context: Context) {
         blockAds = prefs.getBoolean(KEY_BLOCK_ADS, true),
         liveHeadlines = prefs.getBoolean(KEY_LIVE, false),
         liveScope = enumOr(prefs.getString(KEY_LIVE_SCOPE, null), LiveScope.WORLD),
+        liveSound = prefs.getBoolean(KEY_LIVE_SOUND, true),
         interests = prefs.getString(KEY_INTERESTS, null)
             ?.split(',')?.mapNotNull { runCatching { enumValueOf<Category>(it) }.getOrNull() }?.toSet()
             ?: setOf(Category.TOP),
@@ -95,6 +100,7 @@ class AppSettings(context: Context) {
         const val KEY_BLOCK_ADS = "block_ads"
         const val KEY_LIVE = "live_headlines"
         const val KEY_LIVE_SCOPE = "live_scope"
+        const val KEY_LIVE_SOUND = "live_sound"
         const val KEY_INTERESTS = "interests"
         const val KEY_KEYWORDS = "keywords"
         const val MAX_KEYWORDS = 8
