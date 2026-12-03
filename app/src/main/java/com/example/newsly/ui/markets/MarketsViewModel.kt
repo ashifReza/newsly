@@ -26,7 +26,8 @@ import java.time.Instant
 sealed interface LocalMarket {
     data class Dse(val snapshot: DseSnapshot) : LocalMarket
     data class Index(val quotes: List<Quote>) : LocalMarket
-    data object Unavailable : LocalMarket
+    /** [supported]: the app has a source for this country, but it couldn't be loaded just now. */
+    data class Unavailable(val supported: Boolean) : LocalMarket
 }
 
 data class MarketsData(
@@ -39,6 +40,8 @@ data class MarketsData(
     val dollarIndex: Quote?,
     val gold: Quote?,
     val silver: Quote?,
+    /** Official BAJUS rates; Bangladesh only. */
+    val bajus: com.example.newsly.data.markets.BajusRates?,
     val local: LocalMarket,
     val world: List<Quote>,
     val crypto: List<Quote>,
@@ -108,14 +111,16 @@ class MarketsViewModel(
                     }.getOrNull()
                 }
                 val dxy = async { runCatching { repository.quote(MarketCatalog.DOLLAR_INDEX, "US Dollar Index", force = force) }.getOrNull() }
-                val gold = async { runCatching { repository.quote(MarketCatalog.GOLD, "Gold", force = force) }.getOrNull() }
-                val silver = async { runCatching { repository.quote(MarketCatalog.SILVER, "Silver", force = force) }.getOrNull() }
+                val gold = async { runCatching { repository.metal(MarketCatalog.GOLD, MarketCatalog.GOLD_SPOT, "Gold", force) }.getOrNull() }
+                val silver = async { runCatching { repository.metal(MarketCatalog.SILVER, MarketCatalog.SILVER_SPOT, "Silver", force) }.getOrNull() }
+                val bajus = async { if (cc == "BD") runCatching { repository.bajus(force) }.getOrNull() else null }
                 val local = async {
                     if (cc == "BD") {
-                        runCatching { LocalMarket.Dse(repository.dse(force)) }.getOrDefault(LocalMarket.Unavailable)
+                        runCatching<LocalMarket> { LocalMarket.Dse(repository.dse(force)) }.getOrDefault(LocalMarket.Unavailable(supported = true))
                     } else {
                         repository.quotes(MarketCatalog.localIndicesFor(cc), force = force)
-                            .takeIf { it.isNotEmpty() }?.let { LocalMarket.Index(it) } ?: LocalMarket.Unavailable
+                            .takeIf { it.isNotEmpty() }?.let { LocalMarket.Index(it) }
+                            ?: LocalMarket.Unavailable(supported = MarketCatalog.localIndicesFor(cc).isNotEmpty())
                     }
                 }
                 val world = async { repository.quotes(MarketCatalog.world, force = force) }
@@ -129,13 +134,14 @@ class MarketsViewModel(
                     dollarIndex = dxy.await(),
                     gold = gold.await(),
                     silver = silver.await(),
+                    bajus = bajus.await(),
                     local = local.await(),
                     world = world.await(),
                     crypto = crypto.await(),
                     fetchedAt = Instant.now(),
                 )
             }.onSuccess { data ->
-                val nothing = data.world.isEmpty() && data.crypto.isEmpty() && data.gold == null
+                val nothing = data.world.isEmpty() && data.crypto.isEmpty() && data.gold == null && data.bajus == null
                 _ui.update {
                     if (nothing && it.data == null) it.copy(loading = false, refreshing = false, error = OFFLINE)
                     else it.copy(data = if (nothing) it.data else data, loading = false, refreshing = false)
@@ -173,10 +179,18 @@ class MarketsViewModel(
                     // (previous close, day and 52-week high/low) stay those from the 1D quote.
                     val merged = quote?.let { q ->
                         val day = d.quote
-                        if (day == null) q else q.copy(
-                            previousClose = day.previousClose, dayHigh = day.dayHigh, dayLow = day.dayLow,
-                            yearHigh = day.yearHigh, yearLow = day.yearLow,
-                        )
+                        if (day == null) q else {
+                            val withStats = q.copy(
+                                previousClose = day.previousClose, dayHigh = day.dayHigh, dayLow = day.dayLow,
+                                yearHigh = day.yearHigh, yearLow = day.yearLow,
+                            )
+                            // Gold and silver keep the live spot price; the range's % move (from the
+                            // futures chart) is applied to it.
+                            if (!day.spotPrice) withStats else {
+                                val base = day.price / (1 + q.changePercent / 100)
+                                withStats.copy(price = day.price, change = day.price - base, spotPrice = true)
+                            }
+                        }
                     }
                     s.copy(detail = d.copy(quote = merged ?: d.quote, loading = false, failed = quote == null))
                 }

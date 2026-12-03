@@ -16,6 +16,7 @@ import com.example.newsly.data.remote.RssClient
 import com.example.newsly.data.remote.StoryImageFinder
 import com.example.newsly.data.weather.WeatherRepository
 import com.example.newsly.data.markets.MarketRepository
+import com.example.newsly.data.markets.RatesStore
 import com.example.newsly.live.LiveHeadlinesSchedule
 import com.example.newsly.location.LocationProvider
 import kotlinx.coroutines.MainScope
@@ -58,6 +59,13 @@ class NewsApplication : Application(), ImageLoaderFactory {
             .build()
 }
 
+/** Keeps the last BAJUS rates read successfully, so they can be shown when the site is down. */
+private class PrefsRatesStore(context: android.content.Context) : RatesStore {
+    private val prefs = context.getSharedPreferences("bajus_rates", android.content.Context.MODE_PRIVATE)
+    override fun load(): String? = prefs.getString("rates", null)
+    override fun save(value: String) = prefs.edit().putString("rates", value).apply()
+}
+
 /** Manual dependency container. Swap for Hilt once the app grows. */
 class AppContainer(app: Application) {
     private val httpClient = OkHttpClient()
@@ -74,5 +82,5 @@ class AppContainer(app: Application) {
     val recentSearches = RecentSearches(app)
     val appSettings = AppSettings(app)
     val weatherRepository = WeatherRepository(httpClient)
-    val marketRepository = MarketRepository(httpClient)
+    val marketRepository = MarketRepository(httpClient, PrefsRatesStore(app))
 }

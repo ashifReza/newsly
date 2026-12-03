@@ -48,6 +48,8 @@ data class Quote(
     val yearLow: Double? = null,
     val marketTime: Instant? = null,
     val zone: ZoneId = ZoneId.systemDefault(),
+    /** True when [price] is the live spot price rather than the charted futures price. */
+    val spotPrice: Boolean = false,
 )
 
 data class Mover(val code: String, val price: Double, val changePercent: Double)
@@ -60,15 +62,23 @@ data class DseSnapshot(val dsex: Quote, val sessionDate: LocalDate?, val gainers
  *  - Yahoo Finance's chart endpoint for indices, gold, silver, currencies and crypto. It is
  *    unofficial and its terms don't cover use in a published app; fine for development and
  *    personal use, like the Google News feeds.
+ *  - gold-api.com for live gold and silver spot prices (free, no key). Yahoo's GC=F / SI=F are
+ *    futures, which run ahead of spot and jump when the contract rolls over; they're kept only
+ *    for the charts.
+ *  - The BAJUS rate page for Bangladesh's official gold and silver prices ([BajusParser]).
  *  - The Dhaka Stock Exchange home page, which embeds DSEX's intraday series and every share's
  *    price. It is read from the page, so a redesign of dse.com.bd can break it; the app then
  *    just leaves that card out.
  */
-class MarketRepository(private val client: OkHttpClient) {
+class MarketRepository(private val client: OkHttpClient, bajusStore: RatesStore) {
+    // A hanging bajus.org mustn't hold up the Markets tab: give each attempt 8 seconds.
+    private val bajusClient = client.newBuilder().callTimeout(8, java.util.concurrent.TimeUnit.SECONDS).build()
+    private val bajusSource = BajusSource(fetchPage = { get(BajusParser.URL, bajusClient) }, store = bajusStore)
     private val cache = HashMap<String, Pair<Instant, Quote>>()
     private val cacheLock = Mutex()
     private val permits = Semaphore(6) // Don't fire 25 requests at once.
     @Volatile private var dse: Pair<Instant, DseSnapshot>? = null
+    @Volatile private var bajus: Pair<Instant, BajusRates>? = null
 
     suspend fun quote(symbol: String, name: String, range: ChartRange = ChartRange.DAY, force: Boolean = false): Quote {
         val key = "$symbol|$range"
@@ -92,11 +102,51 @@ class MarketRepository(private val client: OkHttpClient) {
         return snap
     }
 
+    /**
+     * Official BAJUS rates, never failing: live, else the saved copy, else the built-in rates
+     * (see [BajusSource]). Live rates are kept for 30 minutes; a fallback is retried next time.
+     */
+    suspend fun bajus(force: Boolean = false): BajusRates {
+        bajus?.let { (at, rates) ->
+            if (!force && rates.source == RatesSource.LIVE && Duration.between(at, Instant.now()) < Duration.ofMinutes(30)) return rates
+        }
+        val rates = bajusSource.rates()
+        bajus = Instant.now() to rates
+        return rates
+    }
+
+    /** Live spot price in USD per troy ounce for "XAU" (gold) or "XAG" (silver). */
+    suspend fun spot(metal: String): Double {
+        val json = JSONObject(get("https://api.gold-api.com/price/$metal"))
+        return json.getDouble("price").takeIf { it > 0 } ?: throw IOException("No spot price for $metal")
+    }
+
+    /**
+     * A metal's quote with the headline price swapped for the live spot price. The day's change
+     * keeps the futures' percentage, applied to spot; the chart stays the futures series.
+     */
+    suspend fun metal(futuresSymbol: String, spotSymbol: String, name: String, force: Boolean = false): Quote = coroutineScope {
+        val futures = async { runCatching { quote(futuresSymbol, name, force = force) }.getOrNull() }
+        val spot = async { runCatching { spot(spotSymbol) }.getOrNull() }
+        val q = futures.await()
+        val s = spot.await()
+        if (q == null && s == null) throw IOException("No $name price")
+        // Chart feed down: still show the live price, just without a chart or day change.
+        if (q == null) return@coroutineScope Quote(
+            symbol = futuresSymbol, name = name, price = s!!, currency = "USD",
+            change = 0.0, changePercent = 0.0, points = emptyList(), spotPrice = true,
+        )
+        // Spot feed down: fall back to the futures price.
+        if (s == null) return@coroutineScope q
+        val base = s / (1 + q.changePercent / 100)
+        q.copy(price = s, change = s - base, spotPrice = true)
+    }
+
     private fun fresh(at: Instant) = Duration.between(at, Instant.now()) < Duration.ofMinutes(5)
 
-    private suspend fun get(url: String): String = withContext(Dispatchers.IO) {
+    private suspend fun get(url: String, http: OkHttpClient = client): String = withContext(Dispatchers.IO) {
         val request = Request.Builder().url(url).header("User-Agent", USER_AGENT).build()
-        client.newCall(request).execute().use { response ->
+        http.newCall(request).execute().use { response ->
             if (!response.isSuccessful) throw IOException("Market data error (${response.code})")
             response.body?.string() ?: throw IOException("Empty response")
         }

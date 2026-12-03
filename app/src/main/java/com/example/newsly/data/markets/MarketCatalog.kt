@@ -7,6 +7,8 @@ import java.util.Locale
 object MarketCatalog {
     const val GOLD = "GC=F"
     const val SILVER = "SI=F"
+    const val GOLD_SPOT = "XAU"
+    const val SILVER_SPOT = "XAG"
     const val DOLLAR_INDEX = "DX-Y.NYB"
     const val TROY_OUNCE_GRAMS = 31.1035
 

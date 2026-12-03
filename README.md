@@ -148,7 +148,9 @@ app/src/main/java/com/example/newsly/
 ## Weather and market data
 
 - **Weather and air quality** come from [Open-Meteo](https://open-meteo.com) (CC BY 4.0, credited in the app). No key is needed. Its free tier is for non-commercial use.
-- **Dollar, gold, silver, indices and crypto** come from Yahoo Finance's chart endpoint, with no key. Prices may be delayed. Local gold and silver figures are the world price converted at the current dollar rate, not shop prices.
+- **Dollar, indices and crypto** come from Yahoo Finance's chart endpoint, with no key. Prices may be delayed.
+- **Gold and silver** headline prices are live spot prices from [gold-api.com](https://gold-api.com) (free, no key). Yahoo's gold and silver futures are used only for the charts and the day's % move, since futures run ahead of spot and jump when contracts roll over.
+- **Bangladesh's official gold and silver rates** (22K, 21K, 18K and traditional, per gram and per bhori) are read from the [BAJUS rate page](https://www.bajus.org/gold-price), the official source that sites such as GoldR.org also use. BAJUS has no data feed, so the app reads its page and has backups: it retries once, then shows the last rates it read successfully (saved on the device), and on a device that has never read them, rates built into the app. A warning on the card says when rates aren't live. If the world price feeds are down too, the cards still show the official rates. Elsewhere, local gold and silver figures are the world spot price converted at the current dollar rate, not shop prices.
 - **Bangladesh's market (DSEX and the day's movers)** is read from data embedded in the Dhaka Stock Exchange home page, as there's no free feed. A redesign of dse.com.bd can break it; the card then says the data isn't available. The change shown is since that session's open.
 - Nothing on the Markets tab is investment advice, and the app says so.
 
@@ -166,6 +168,13 @@ The same goes for the new data: Yahoo Finance's endpoint is unofficial, the DSE 
 - **Charts:** one series each, 2px lines over a light wash, hairline gridlines, and green ▲ / red ▼ that always comes with the arrow and the figure, never colour alone.
 
 ## Changelog
+
+### Unreleased
+
+- Official BAJUS gold and silver rates for Bangladesh on the Markets tab, with the old-jewellery buyback price (BAJUS's 15% rule).
+- Gold and silver headline prices now use live spot prices instead of futures.
+- Backups for when BAJUS or a price feed is down: retry, saved rates, built-in rates, with a warning on screen.
+- Unit tests for the BAJUS parser and its fallbacks.
 
 ### 0.2.0
 
