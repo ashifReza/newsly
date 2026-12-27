@@ -367,7 +367,6 @@ private fun DetailScreen(detail: DetailState, data: MarketsData?, onBack: () -> 
                         color = c.muted,
                     )
                 }
-                Card { OfficialRates(official, bajus, isGold = isGold, worldPerGram = data.toLocal(q.price / MarketCatalog.TROY_OUNCE_GRAMS), topPadding = 0.dp) }
                 SectionLabel("World price per troy ounce")
             }
             val isCurrency = q.symbol.endsWith("=X")
@@ -410,6 +409,10 @@ private fun DetailScreen(detail: DetailState, data: MarketsData?, onBack: () -> 
             }
             if (detail.failed && q.points.isNotEmpty()) Text("Couldn't load that range.", style = MaterialTheme.typography.bodySmall, color = c.muted)
             if (q.points.isNotEmpty()) Text("Touch and drag the chart to read values.", style = MaterialTheme.typography.labelSmall, color = c.muted)
+
+            if (bajus != null && official != null) {
+                Card { OfficialRates(official, bajus, isGold = isGold, worldPerGram = data.toLocal(q.price / MarketCatalog.TROY_OUNCE_GRAMS), topPadding = 0.dp) }
+            }
 
             val stats = buildList {
                 q.previousClose?.let { add("Previous close" to number(it)) }

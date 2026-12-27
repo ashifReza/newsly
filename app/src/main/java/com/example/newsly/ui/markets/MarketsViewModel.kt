@@ -156,8 +156,8 @@ class MarketsViewModel(
     fun openDetail(quote: Quote) {
         val detail = DetailState(quote.symbol, quote.name, ChartRange.DAY, quote, loading = false)
         _ui.update { it.copy(detail = detail) }
-        // The chart feed was down when the tab loaded: try it again.
-        if (quote.points.isEmpty()) loadRange(detail, ChartRange.DAY)
+        // No trades today (weekends, holidays) or the chart feed was down: open on the week, so there's a chart to see.
+        if (quote.points.isEmpty()) loadRange(detail, ChartRange.WEEK)
     }
 
     fun closeDetail() {
