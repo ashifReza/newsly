@@ -42,10 +42,10 @@ Built with Kotlin and Jetpack Compose. No API key or account needed.
 - **Top story by significance, not age.** The story that leads World, Near you and the live headline is chosen by editorial consensus: stories about the same event are grouped across outlets, and each event is scored on how many outlets cover it, how prominently each places it, how many world regions they span, and how recent it is. Nothing is removed from the feed; only the order changes. See `StoryRanker.kt`.
 - **Categories.** Top, Business, Tech, Science, Health, Sports and Entertainment, for both world and local news.
 - **Search.** Results appear as you type, covering the past week across thousands of outlets, with recent searches kept for quick reuse.
-- **In-app reading.** Tap a story for a preview with its photo and summary, then read the full article on the publisher's page without leaving the app.
+- **In-app reading.** Tap a story to read it in full inside the app, with its photos and in Newsly's own type and theme. Stories the app can't show (subscriber-only ones, and sites that refuse the request) show their summary and open on the publisher's page, still inside the app.
 - **Share anything.** A share button on top stories, and a long-press menu on every story to share, save, copy the link or open it in the browser.
-- **Bookmarks.** Save stories to a Saved grid that stays readable offline, with undo on removal.
-- **Always fresh, offline first.** Every feed is saved on the device, so the app opens instantly. Coming back after a while refreshes anything older than 10 minutes in the background: if you're at the top the new stories just appear, and if you're mid-read a "new stories" pill lets you jump up when you're ready. Offline, a clear banner says how old the stories are.
+- **Bookmarks.** Save stories to a Saved grid that stays readable offline, full text included where the app can show it, with undo on removal.
+- **Always fresh, offline first.** Every feed is saved on the device, so the app opens instantly. Coming back after a while refreshes anything older than 10 minutes in the background: after half an hour or more away a spinner shows it's happening. If you're at the top the new stories just appear, and if you're mid-read a "new stories" pill lets you jump up when you're ready. Offline, a clear banner says how old the stories are.
 - **Follows you.** Travel to another city and Near you switches to it the next time you open the app.
 - **Make it yours.** Light, dark or system theme, five accent colours and a larger text option, chosen on first launch and changeable any time.
 - **First-launch welcome.** The Newsly wordmark writes itself out like pen on paper. It respects the system's reduced-motion setting.
@@ -62,6 +62,7 @@ Built with Kotlin and Jetpack Compose. No API key or account needed.
 | UI | Jetpack Compose, Material 3 |
 | Architecture | ViewModel + StateFlow, repository pattern, manual dependency container |
 | Networking | OkHttp, Android's XmlPullParser for RSS / Media RSS |
+| Article text | jsoup, with the app's own story extractor |
 | Images | Coil, with a 150 MB disk cache for offline photos |
 | Storage | Room (bookmarks, feed cache), SharedPreferences (settings, recent searches) |
 | Location | Fused Location Provider (coarse only) + Geocoder |
@@ -116,6 +117,7 @@ app/src/main/java/com/example/newsly/
 │   ├── bookmarks/    Room database for saved stories
 │   ├── weather/      Open-Meteo forecast and air quality
 │   ├── markets/      Market quotes and charts, DSE reader, country → index and currency
+│   ├── reader/       Full story text: page extractor, Google News links, saved copies
 │   ├── rank/         StoryRanker: groups stories by event and scores their significance
 │   ├── NewsRepository.kt   Show-saved-then-refresh logic, search cache
 │   ├── AppSettings.kt      Theme, accent, text size, onboarding state
@@ -143,7 +145,9 @@ app/src/main/java/com/example/newsly/
 - **Near you** combines Google News RSS (the city's feed, a city search and a country-wide search) with the country's own outlets' feeds, which carry photos. Outlets are listed for about 30 countries in `PublisherFeeds.kt`. Stories from the World outlets that mention the country are mixed in too, and recent photo stories are always kept. Countries without English outlets of their own show mostly Google News stories, with logos instead of photos. When a story arrives from both, the outlet's copy (with its photo) is kept, and no outlet gets more than 8 stories.
 - **Search** uses Google News RSS. Google News doesn't carry photos, so those cards show the publisher's logo instead.
 - Stories from feeds without photos (Al Jazeera) get the article page's preview image (`og:image`), looked up once per story and saved.
-- Stories open on the publisher's own page, including their paywalls. Newsly doesn't scrape or republish article text. Third-party ad and tracking requests are blocked by default (publishers' own ads aren't); the blocker can be turned off.
+- The full text of a story is read from the publisher's page when you open or save it (`data/reader/`), credited with a link to the original, and kept on the device for 14 days, or longer for saved stories. Paywalls are respected: stories marked as subscriber-only, and sites that refuse the request, open on the publisher's own page.
+- To check the extractor against live stories from every listed outlet: `NEWSLY_LIVE=1 ./gradlew testDebugUnitTest --tests '*LivePublisherCheck'`, then see `app/build/reader-check.txt`.
+- Third-party ad and tracking requests are blocked by default (publishers' own ads aren't); the blocker can be turned off.
 - Story links are only opened if they're ordinary web (`http`/`https`) links, and a page in the reader can only hand off to other apps (`mailto:`, `tel:`, `sms:`, `market:`) when you tap a link.
 - Only coarse location is requested. News uses only the resulting city and country name. The Weather tab sends Open-Meteo your position rounded to about 1 km; no other coordinates leave the device.
 
@@ -157,6 +161,8 @@ app/src/main/java/com/example/newsly/
 - Nothing on the Markets tab is investment advice, and the app says so.
 
 ### Before publishing to a store
+
+Showing publishers' full article text inside the app is fine for personal use, but a published app would generally need their permission or a licensed source.
 
 Google News RSS is unofficial: its format can change without notice, and its terms for use in published apps are unclear. Publisher feeds have their own terms too, and some allow personal use only. Before a public release, move to a licensed news API (for example NewsData.io) behind your own backend, which also lets you cache responses for all users and keep any API keys off the device.
 
@@ -173,6 +179,11 @@ The same goes for the new data: Yahoo Finance's endpoint is unofficial, the DSE 
 
 ### Unreleased
 
+- **Read stories in the app.** Full text and photos, saved on the device, for publisher and Google News stories alike. Falls back to the publisher's page where that isn't possible.
+- Shimmering placeholders while news, search results, saved stories, weather, markets and story text load.
+- Gold and silver details lead with the official BAJUS rates in Bangladesh, and open even when the world price chart has no data.
+- Returning after a long time away always refreshes, on Home, Weather and Markets; a feed that failed to load is retried too. One slow outlet no longer holds up the whole feed.
+- A light tick when you've pulled far enough to refresh.
 - Official BAJUS gold and silver rates for Bangladesh on the Markets tab, with the old-jewellery buyback price (BAJUS's 15% rule).
 - Gold and silver headline prices now use live spot prices instead of futures.
 - Backups for when BAJUS or a price feed is down: retry, saved rates, built-in rates, with a warning on screen.

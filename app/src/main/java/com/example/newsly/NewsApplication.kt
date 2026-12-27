@@ -10,6 +10,8 @@ import com.example.newsly.data.RecentSearches
 import com.example.newsly.data.bookmarks.BookmarkDatabase
 import com.example.newsly.data.bookmarks.BookmarkRepository
 import com.example.newsly.data.cache.FeedCacheDatabase
+import com.example.newsly.data.reader.ArticleReader
+import com.example.newsly.data.reader.NewsLinkResolver
 import com.example.newsly.data.remote.GoogleNewsRss
 import com.example.newsly.data.remote.PublisherFeeds
 import com.example.newsly.data.remote.RssClient
@@ -77,6 +79,7 @@ class AppContainer(app: Application) {
         feedCache.feedCacheDao(),
     )
     val storyImageFinder = StoryImageFinder(httpClient, feedCache.storyImageDao())
+    val articleReader = ArticleReader(httpClient, feedCache.storyTextDao(), NewsLinkResolver(app))
     val locationProvider = LocationProvider(app)
     val bookmarkRepository = BookmarkRepository(BookmarkDatabase.create(app).bookmarkDao())
     val recentSearches = RecentSearches(app)

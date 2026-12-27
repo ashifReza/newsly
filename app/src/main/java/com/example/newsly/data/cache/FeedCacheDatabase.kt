@@ -79,14 +79,38 @@ interface StoryImageDao {
     suspend fun insert(image: StoryImageEntity)
 }
 
+/** A story's full text as read from the publisher's page (see StoryCodec). */
+@Entity(tableName = "story_texts")
+data class StoryTextEntity(
+    @PrimaryKey val articleUrl: String,
+    val story: String,
+    val readAtMillis: Long,
+)
+
+@Dao
+interface StoryTextDao {
+    @Query("SELECT * FROM story_texts WHERE articleUrl = :articleUrl")
+    suspend fun find(articleUrl: String): StoryTextEntity?
+
+    @Insert(onConflict = androidx.room.OnConflictStrategy.REPLACE)
+    suspend fun insert(text: StoryTextEntity)
+
+    @Query("SELECT articleUrl FROM story_texts WHERE readAtMillis < :millis")
+    suspend fun olderThan(millis: Long): List<String>
+
+    @Query("DELETE FROM story_texts WHERE articleUrl = :articleUrl")
+    suspend fun delete(articleUrl: String)
+}
+
 /**
  * Last downloaded copy of each feed. Kept apart from bookmarks because it can
  * always be rebuilt from the network, so schema changes can simply wipe it.
  */
-@Database(entities = [FeedEntity::class, FeedArticleEntity::class, StoryImageEntity::class], version = 3, exportSchema = false)
+@Database(entities = [FeedEntity::class, FeedArticleEntity::class, StoryImageEntity::class, StoryTextEntity::class], version = 4, exportSchema = false)
 abstract class FeedCacheDatabase : RoomDatabase() {
     abstract fun feedCacheDao(): FeedCacheDao
     abstract fun storyImageDao(): StoryImageDao
+    abstract fun storyTextDao(): StoryTextDao
 
     companion object {
         fun create(context: Context): FeedCacheDatabase =

@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -28,9 +29,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -39,7 +38,9 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.newsly.data.markets.ChartRange
 import com.example.newsly.data.markets.MarketCatalog
@@ -49,7 +50,9 @@ import com.example.newsly.data.markets.RatesSource
 import java.time.ZoneId
 import com.example.newsly.data.markets.Mover
 import com.example.newsly.data.markets.Quote
+import com.example.newsly.ui.components.MarketsSkeleton
 import com.example.newsly.ui.components.NewslyIcons
+import com.example.newsly.ui.components.RefreshBox
 import com.example.newsly.ui.components.PillToggle
 import com.example.newsly.ui.theme.Newsly
 import java.text.NumberFormat
@@ -63,7 +66,11 @@ import kotlin.math.abs
 @Composable
 fun MarketsScreen(viewModel: MarketsViewModel) {
     val ui by viewModel.ui.collectAsStateWithLifecycle()
-    LaunchedEffect(Unit) { viewModel.refreshIfStale() }
+    // Runs when the tab is opened and whenever the reader comes back to the app on it.
+    LifecycleStartEffect(viewModel) {
+        viewModel.refreshIfStale()
+        onStopOrDispose { }
+    }
 
     val detail = ui.detail
     if (detail != null) {
@@ -83,9 +90,7 @@ fun MarketsScreen(viewModel: MarketsViewModel) {
         }
         val data = ui.data
         when {
-            data == null && ui.loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(color = Newsly.colors.accent)
-            }
+            data == null && ui.loading -> MarketsSkeleton()
             data == null -> Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("No market data right now", style = MaterialTheme.typography.titleLarge, color = Newsly.colors.ink)
@@ -93,7 +98,7 @@ fun MarketsScreen(viewModel: MarketsViewModel) {
                     TextButton(onClick = viewModel::refresh) { Text("Try again", color = Newsly.colors.accentText) }
                 }
             }
-            else -> PullToRefreshBox(isRefreshing = ui.refreshing, onRefresh = viewModel::refresh, modifier = Modifier.fillMaxSize()) {
+            else -> RefreshBox(refreshing = ui.refreshing, onRefresh = viewModel::refresh, modifier = Modifier.fillMaxSize()) {
                 LazyColumn(
                     Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
@@ -196,7 +201,8 @@ private fun MetalCard(quote: Quote?, label: String, data: MarketsData, onOpen: (
     val c = Newsly.colors
     val perGram = quote?.let { data.toLocal(it.price / MarketCatalog.TROY_OUNCE_GRAMS) }
     val traditional = MarketCatalog.traditionalUnit(data.countryCode)
-    Card(onClick = quote?.takeIf { it.points.isNotEmpty() }?.let { { onOpen(it) } }) {
+    // Without a chart there are still the official rates to open.
+    Card(onClick = quote?.takeIf { it.points.isNotEmpty() || data.bajus != null }?.let { { onOpen(it) } }) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Badge(if (label == "Gold") "Au" else "Ag")
             Column(Modifier.weight(1f).padding(start = 12.dp)) {
@@ -339,13 +345,38 @@ private fun DetailScreen(detail: DetailState, data: MarketsData?, onBack: () -> 
                 Box(Modifier.fillMaxWidth().height(240.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = c.accent) }
                 return@Column
             }
+            // In Bangladesh the price people pay is the official BAJUS rate, so it leads; the world price follows.
+            val isGold = q.symbol == MarketCatalog.GOLD
+            val bajus = data?.bajus
+            val official = when (q.symbol) {
+                MarketCatalog.GOLD -> bajus?.gold
+                MarketCatalog.SILVER -> bajus?.silver
+                else -> null
+            }?.takeIf { it.isNotEmpty() }
+            if (bajus != null && official != null) {
+                val top = official.first()
+                Column {
+                    Text(
+                        wholeTaka(top.perBhori),
+                        style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.Bold),
+                        color = c.ink,
+                    )
+                    Text(
+                        "${top.grade} ${detail.name.lowercase()} per bhori · ${wholeTaka(top.perGram)} per gram",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = c.muted,
+                    )
+                }
+                SectionLabel("World price per troy ounce")
+            }
             val isCurrency = q.symbol.endsWith("=X")
             Text(
                 if (isCurrency) money(q.price, q.currency) else if (q.currency == "USD" && !q.symbol.startsWith("^") && q.symbol != MarketCatalog.DOLLAR_INDEX) money(q.price, "USD") else number(q.price),
-                style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.Bold),
+                style = if (official != null) MaterialTheme.typography.headlineMedium
+                else MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.Bold),
                 color = c.ink,
             )
-            Change(q, suffix = when {
+            if (q.points.isNotEmpty()) Change(q, suffix = when {
                 q.symbol == "DSEX" -> " since open"
                 detail.range == ChartRange.DAY -> " today"
                 else -> " over ${detail.range.label}"
@@ -357,8 +388,16 @@ private fun DetailScreen(detail: DetailState, data: MarketsData?, onBack: () -> 
                     onSelect = { onRange(ChartRange.entries[it]) },
                 )
             }
-            Box {
-                PriceChart(
+            if (q.points.isEmpty() && !detail.loading) {
+                Text(
+                    // Prices but no trades: the market is closed, as gold and silver are at weekends.
+                    if (detail.range == ChartRange.DAY && !detail.failed) "The world market hasn’t traded today. Choose a longer range for the chart."
+                    else "The world price chart isn’t available right now.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = c.muted,
+                )
+            } else Box(Modifier.fillMaxWidth().heightIn(min = 240.dp)) {
+                if (q.points.isNotEmpty()) PriceChart(
                     points = q.points,
                     up = q.change >= 0,
                     zone = q.zone,
@@ -368,8 +407,12 @@ private fun DetailScreen(detail: DetailState, data: MarketsData?, onBack: () -> 
                 )
                 if (detail.loading) CircularProgressIndicator(color = c.accent, modifier = Modifier.align(Alignment.Center).size(28.dp))
             }
-            if (detail.failed) Text("Couldn't load that range.", style = MaterialTheme.typography.bodySmall, color = c.muted)
-            Text("Touch and drag the chart to read values.", style = MaterialTheme.typography.labelSmall, color = c.muted)
+            if (detail.failed && q.points.isNotEmpty()) Text("Couldn't load that range.", style = MaterialTheme.typography.bodySmall, color = c.muted)
+            if (q.points.isNotEmpty()) Text("Touch and drag the chart to read values.", style = MaterialTheme.typography.labelSmall, color = c.muted)
+
+            if (bajus != null && official != null) {
+                Card { OfficialRates(official, bajus, isGold = isGold, worldPerGram = data.toLocal(q.price / MarketCatalog.TROY_OUNCE_GRAMS), topPadding = 0.dp) }
+            }
 
             val stats = buildList {
                 q.previousClose?.let { add("Previous close" to number(it)) }
@@ -377,7 +420,7 @@ private fun DetailScreen(detail: DetailState, data: MarketsData?, onBack: () -> 
                 q.dayLow?.let { add("Day low" to number(it)) }
                 q.yearHigh?.let { add("52-week high" to number(it)) }
                 q.yearLow?.let { add("52-week low" to number(it)) }
-                if (data != null && data.currency != "USD" && (q.symbol == MarketCatalog.GOLD || q.symbol == MarketCatalog.SILVER)) {
+                if (official == null && data != null && data.currency != "USD" && (q.symbol == MarketCatalog.GOLD || q.symbol == MarketCatalog.SILVER)) {
                     data.toLocal(q.price / MarketCatalog.TROY_OUNCE_GRAMS)?.let { add("Per gram in ${data.currency}" to money(it, data.currency)) }
                 }
             }
@@ -397,9 +440,9 @@ private fun DetailScreen(detail: DetailState, data: MarketsData?, onBack: () -> 
  * converted world price underneath for comparison.
  */
 @Composable
-private fun OfficialRates(rates: List<MetalRate>, source: BajusRates, isGold: Boolean, worldPerGram: Double?) {
+private fun OfficialRates(rates: List<MetalRate>, source: BajusRates, isGold: Boolean, worldPerGram: Double?, topPadding: Dp = 14.dp) {
     val c = Newsly.colors
-    Column(Modifier.fillMaxWidth().padding(top = 14.dp)) {
+    Column(Modifier.fillMaxWidth().padding(top = topPadding)) {
         Text(
             "Official rate in Bangladesh · BAJUS" +
                 (source.date?.let { " · " + it.format(DateTimeFormatter.ofPattern("d MMM", Locale.getDefault())) } ?: ""),

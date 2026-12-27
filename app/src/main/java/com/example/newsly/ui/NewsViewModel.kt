@@ -15,6 +15,8 @@ import com.example.newsly.data.NewsRepository
 import com.example.newsly.data.RecentSearches
 import com.example.newsly.data.bookmarks.BookmarkEntity
 import com.example.newsly.data.bookmarks.BookmarkRepository
+import com.example.newsly.data.reader.ArticleReader
+import com.example.newsly.data.reader.ReaderResult
 import com.example.newsly.location.LocationProvider
 import com.example.newsly.location.UserLocation
 import kotlinx.coroutines.Job
@@ -22,6 +24,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
@@ -57,7 +61,7 @@ sealed interface OverlayScreen {
     /** Appearance: theme, accent colour, text size. */
     data object Settings : OverlayScreen
 
-    /** Photo, headline and summary from the feed. */
+    /** The story read inside the app: photo, headline and full text. */
     data class Detail(val article: Article) : OverlayScreen
 
     /** The publisher's own page, shown inside the app. */
@@ -100,6 +104,7 @@ class NewsViewModel(
     private val locationProvider: LocationProvider,
     private val bookmarkRepository: BookmarkRepository,
     private val recentSearches: RecentSearches,
+    private val articleReader: ArticleReader,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(NewsUiState())
@@ -140,16 +145,41 @@ class NewsViewModel(
     init {
         loadWorld()
         loadLocal(resolveLocation = true)
+        viewModelScope.launch {
+            val saved = bookmarks.filterNotNull().first()
+            articleReader.prune(keep = saved.mapTo(HashSet()) { it.url })
+        }
     }
 
-    /** Stories without a photo or summary have nothing to preview, so they go straight to the page. */
+    private val _stories = MutableStateFlow<Map<String, StoryState>>(emptyMap())
+    /** Full text of the stories opened so far, by article URL. */
+    val stories: StateFlow<Map<String, StoryState>> = _stories.asStateFlow()
+
+    /** Opens a story to read in the app, fetching its full text. */
     fun openArticle(article: Article) {
-        val screen = if (article.imageUrl == null && article.description == null) {
-            OverlayScreen.Web(article)
-        } else {
-            OverlayScreen.Detail(article)
+        _screens.update { it + OverlayScreen.Detail(article) }
+        loadStory(article)
+    }
+
+    /** Also the "Try again" button. */
+    fun loadStory(article: Article) {
+        val current = _stories.value[article.url]
+        if (current is StoryState.Ready || current is StoryState.Loading) return
+        _stories.update { it + (article.url to StoryState.Loading) }
+        viewModelScope.launch {
+            val state = when (val result = articleReader.read(article.url)) {
+                is ReaderResult.Ready -> StoryState.Ready(result.story)
+                ReaderResult.Unavailable -> StoryState.Unavailable
+                ReaderResult.Failed -> StoryState.Failed
+            }
+            // With no text, photo or summary there's nothing to show here, so go to the publisher's page.
+            if (state == StoryState.Unavailable && article.imageUrl == null && article.description == null) {
+                _screens.update { screens ->
+                    if (screens.lastOrNull() == OverlayScreen.Detail(article)) screens.dropLast(1) + OverlayScreen.Web(article) else screens
+                }
+            }
+            _stories.update { it + (article.url to state) }
         }
-        _screens.update { it + screen }
     }
 
     fun readFullArticle(article: Article) = _screens.update { it + OverlayScreen.Web(article) }
@@ -238,6 +268,7 @@ class NewsViewModel(
             } else {
                 bookmarkRepository.save(article)
                 _bookmarkEvents.send(BookmarkEvent.Saved)
+                articleReader.read(article.url) // Keeps the full text on the device, for reading offline.
             }
         }
     }
@@ -314,6 +345,9 @@ class NewsViewModel(
                     _uiState.update { it.copy(worldRefreshing = false) }
                     return@launch
                 }
+                if (saved.isFromLongAgo() && _uiState.value.world.refreshProblem() == null) {
+                    _uiState.update { it.copy(worldRefreshing = true) }
+                }
             }
 
             val result = withRetry(forceRefresh) {
@@ -343,6 +377,10 @@ class NewsViewModel(
                 _uiState.update {
                     it.copy(local = FeedState.Success(saved.articles, saved.fetchedAt), localScope = saved.scope)
                 }
+            }
+
+            if (saved != null && saved.isFromLongAgo() && _uiState.value.local.refreshProblem() == null) {
+                _uiState.update { it.copy(localRefreshing = true) }
             }
 
             val location = _uiState.value.location.takeUnless { resolveLocation }
@@ -398,7 +436,16 @@ class NewsViewModel(
         }
     }
 
+    /**
+     * Stories from before a long time away. Their refresh shows the spinner, so it's clear newer
+     * ones are coming; more recent ones refresh quietly. Offline retries stay quiet too.
+     */
+    private fun Feed.isFromLongAgo() = Duration.between(fetchedAt, Instant.now()) >= LONG_AWAY
+
+    private fun FeedState.refreshProblem() = (this as? FeedState.Success)?.refreshProblem
+
     private fun FeedState.isStale(): Boolean {
+        if (this is FeedState.Error) return true // Nothing on screen yet: keep trying.
         val fetchedAt = (this as? FeedState.Success)?.fetchedAt ?: return false
         return Duration.between(fetchedAt, Instant.now()) >= NewsRepository.FRESH_FOR
     }
@@ -426,6 +473,7 @@ class NewsViewModel(
     companion object {
         private const val MIN_LIVE_SEARCH_LENGTH = 3
         private const val TYPING_DEBOUNCE_MS = 500L
+        private val LONG_AWAY: Duration = Duration.ofMinutes(30)
 
         val Factory = viewModelFactory {
             initializer {
@@ -435,6 +483,7 @@ class NewsViewModel(
                     container.locationProvider,
                     container.bookmarkRepository,
                     container.recentSearches,
+                    container.articleReader,
                 )
             }
         }

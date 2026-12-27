@@ -47,6 +47,7 @@ dependencies {
     implementation(libs.androidx.browser)
 
     implementation(libs.okhttp)
+    implementation(libs.jsoup)
 
     implementation(libs.play.services.location)
     implementation(libs.kotlinx.coroutines.play.services)
@@ -61,4 +62,6 @@ dependencies {
     debugImplementation(libs.androidx.ui.tooling)
 
     testImplementation(libs.junit)
+    // Android's own org.json is only a stub in unit tests.
+    testImplementation(libs.org.json)
 }

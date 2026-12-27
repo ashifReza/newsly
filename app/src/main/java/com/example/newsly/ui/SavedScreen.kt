@@ -19,7 +19,6 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -38,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import com.example.newsly.data.Article
 import com.example.newsly.ui.components.NewslyIcons
 import com.example.newsly.ui.components.PublisherLogo
+import com.example.newsly.ui.components.SavedSkeleton
 import com.example.newsly.ui.components.StoryActions
 import com.example.newsly.ui.components.StoryImage
 import com.example.newsly.ui.components.StorySurface
@@ -66,9 +66,7 @@ fun SavedScreen(
             }
         }
         when {
-            bookmarks == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(color = c.accent)
-            }
+            bookmarks == null -> SavedSkeleton()
             bookmarks.isEmpty() -> EmptySaved()
             else -> LazyVerticalGrid(
                 columns = GridCells.Fixed(2),
