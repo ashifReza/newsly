@@ -37,13 +37,11 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -61,7 +59,9 @@ import com.example.newsly.data.Article
 import com.example.newsly.data.Category
 import com.example.newsly.data.SortOrder
 import com.example.newsly.ui.components.CountrySheet
+import com.example.newsly.ui.components.FeedSkeleton
 import com.example.newsly.ui.components.FilterPill
+import com.example.newsly.ui.components.RefreshBox
 import com.example.newsly.ui.components.SortSheet
 import com.example.newsly.ui.components.Chip
 import com.example.newsly.ui.components.CompactRow
@@ -194,11 +194,9 @@ private fun Feed(
     listTitle: String,
     topBanner: (@Composable () -> Unit)?,
 ) {
-    PullToRefreshBox(isRefreshing = refreshing, onRefresh = onRefresh, modifier = Modifier.fillMaxSize()) {
+    RefreshBox(refreshing = refreshing, onRefresh = onRefresh, modifier = Modifier.fillMaxSize()) {
         when (feed) {
-            FeedState.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(color = Newsly.colors.accent)
-            }
+            FeedState.Loading -> FeedSkeleton()
             is FeedState.Error -> CenteredMessage(feed.message, actionLabel = "Try again", onAction = onRefresh)
             is FeedState.Success -> if (feed.articles.isEmpty()) {
                 CenteredMessage("No stories right now.", actionLabel = "Refresh", onAction = onRefresh)

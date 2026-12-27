@@ -24,7 +24,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -51,6 +50,7 @@ import com.example.newsly.ui.components.Chip
 import com.example.newsly.ui.components.GroupedRow
 import com.example.newsly.ui.components.NewslyIcons
 import com.example.newsly.ui.components.PrimaryButton
+import com.example.newsly.ui.components.ResultsSkeleton
 import com.example.newsly.ui.components.StoryActions
 import com.example.newsly.ui.components.groupPosition
 import com.example.newsly.ui.theme.Newsly
@@ -151,7 +151,7 @@ fun SearchScreen(
                         "Results as you type: stories from the past week across thousands of news sources.",
                     )
                 }
-                FeedState.Loading -> CircularProgressIndicator(Modifier.align(Alignment.Center), color = c.accent)
+                FeedState.Loading -> ResultsSkeleton()
                 is FeedState.Error -> Column(
                     Modifier.fillMaxWidth().padding(32.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,

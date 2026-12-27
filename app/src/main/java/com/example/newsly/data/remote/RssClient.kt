@@ -14,6 +14,7 @@ import java.io.InputStream
 import java.time.Instant
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
+import java.util.concurrent.TimeUnit
 
 /** One `<item>` from an RSS feed, before it becomes an app [com.example.newsly.data.Article]. */
 data class RssItem(
@@ -28,7 +29,9 @@ data class RssItem(
 )
 
 /** Downloads and parses RSS 2.0 feeds, including Media RSS images (`media:content`, `media:thumbnail`). */
-class RssClient(private val client: OkHttpClient = OkHttpClient()) {
+class RssClient(client: OkHttpClient = OkHttpClient()) {
+    // A feed waits for all of its outlets, so one that hangs would hold up the rest: leave it out instead.
+    private val client = client.newBuilder().callTimeout(8, TimeUnit.SECONDS).build()
 
     suspend fun fetch(url: HttpUrl): List<RssItem> = withContext(Dispatchers.IO) {
         val request = Request.Builder()

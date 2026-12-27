@@ -89,6 +89,7 @@ fun NewsApp(viewModel: NewsViewModel, appSettings: AppSettings) {
     val searchState by viewModel.searchState.collectAsStateWithLifecycle()
     val recentSearches by viewModel.recentSearchList.collectAsStateWithLifecycle()
     val settings by appSettings.settings.collectAsStateWithLifecycle()
+    val stories by viewModel.stories.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     var tabIndex by rememberSaveable { mutableIntStateOf(0) }
     val tab = Tab.entries[tabIndex]
@@ -181,6 +182,8 @@ fun NewsApp(viewModel: NewsViewModel, appSettings: AppSettings) {
                     OverlayScreen.Settings -> SettingsScreen(appSettings, settings, onBack = viewModel::closeScreen)
                     is OverlayScreen.Detail -> ArticleDetailScreen(
                         article = screen.article,
+                        state = stories[screen.article.url] ?: StoryState.Loading,
+                        onRetry = { viewModel.loadStory(screen.article) },
                         saved = screen.article.url in savedUrls,
                         onBack = viewModel::closeScreen,
                         onReadFull = { viewModel.readFullArticle(screen.article) },

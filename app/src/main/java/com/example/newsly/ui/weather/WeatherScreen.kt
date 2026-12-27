@@ -24,15 +24,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -47,12 +44,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.newsly.data.weather.AirQuality
 import com.example.newsly.data.weather.DayForecast
 import com.example.newsly.data.weather.HourForecast
 import com.example.newsly.data.weather.WeatherReport
 import com.example.newsly.ui.components.NewslyIcons
+import com.example.newsly.ui.components.RefreshBox
+import com.example.newsly.ui.components.WeatherSkeleton
 import com.example.newsly.ui.theme.Newsly
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -65,7 +65,11 @@ import kotlin.math.roundToInt
 @Composable
 fun WeatherScreen(viewModel: WeatherViewModel) {
     val ui by viewModel.ui.collectAsStateWithLifecycle()
-    LaunchedEffect(Unit) { viewModel.refreshIfStale() }
+    // Runs when the tab is opened and whenever the reader comes back to the app on it.
+    LifecycleStartEffect(viewModel) {
+        viewModel.refreshIfStale()
+        onStopOrDispose { }
+    }
     val askLocation = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { viewModel.refreshIfStale() }
 
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
@@ -78,7 +82,7 @@ fun WeatherScreen(viewModel: WeatherViewModel) {
             Text("Weather", style = MaterialTheme.typography.displaySmall, color = Newsly.colors.ink)
         }
         when (val state = ui.state) {
-            WeatherState.Loading -> Centered { CircularProgressIndicator(color = Newsly.colors.accent) }
+            WeatherState.Loading -> WeatherSkeleton()
             WeatherState.NeedsLocation -> Message(
                 title = "Weather where you are",
                 body = "Allow location to see the temperature, forecast and air quality for your area. Only a rounded position (about 1 km) is sent to the weather service.",
@@ -86,7 +90,7 @@ fun WeatherScreen(viewModel: WeatherViewModel) {
                 onAction = { askLocation.launch(Manifest.permission.ACCESS_COARSE_LOCATION) },
             )
             is WeatherState.Error -> Message(title = "No weather right now", body = state.message, action = "Try again", onAction = viewModel::refresh)
-            is WeatherState.Ready -> PullToRefreshBox(isRefreshing = ui.refreshing, onRefresh = viewModel::refresh, modifier = Modifier.fillMaxSize()) {
+            is WeatherState.Ready -> RefreshBox(refreshing = ui.refreshing, onRefresh = viewModel::refresh, modifier = Modifier.fillMaxSize()) {
                 Report(state.report)
             }
         }

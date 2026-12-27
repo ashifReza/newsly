@@ -89,8 +89,8 @@ class MarketsViewModel(
     fun refresh() = load(force = true)
 
     fun refreshIfStale() {
-        val at = _ui.value.data?.fetchedAt ?: return
-        if (Duration.between(at, Instant.now()) > Duration.ofMinutes(5)) load(force = false)
+        val at = _ui.value.data?.fetchedAt
+        if (at == null || Duration.between(at, Instant.now()) > Duration.ofMinutes(5)) load(force = false)
     }
 
     private fun load(force: Boolean) {
@@ -154,7 +154,10 @@ class MarketsViewModel(
 
     /** Opens the detail chart for an instrument, starting from the quote already on screen. */
     fun openDetail(quote: Quote) {
-        _ui.update { it.copy(detail = DetailState(quote.symbol, quote.name, ChartRange.DAY, quote, loading = false)) }
+        val detail = DetailState(quote.symbol, quote.name, ChartRange.DAY, quote, loading = false)
+        _ui.update { it.copy(detail = detail) }
+        // The chart feed was down when the tab loaded: try it again.
+        if (quote.points.isEmpty()) loadRange(detail, ChartRange.DAY)
     }
 
     fun closeDetail() {
@@ -167,6 +170,10 @@ class MarketsViewModel(
         if (detail.range == range && detail.quote != null) return
         // DSEX only has the last session's intraday series.
         if (detail.symbol == "DSEX") return
+        loadRange(detail, range)
+    }
+
+    private fun loadRange(detail: DetailState, range: ChartRange) {
         detailJob?.cancel()
         _ui.update { it.copy(detail = detail.copy(range = range, loading = true, failed = false)) }
         detailJob = viewModelScope.launch {
@@ -181,8 +188,9 @@ class MarketsViewModel(
                         val day = d.quote
                         if (day == null) q else {
                             val withStats = q.copy(
-                                previousClose = day.previousClose, dayHigh = day.dayHigh, dayLow = day.dayLow,
-                                yearHigh = day.yearHigh, yearLow = day.yearLow,
+                                previousClose = day.previousClose ?: q.previousClose,
+                                dayHigh = day.dayHigh ?: q.dayHigh, dayLow = day.dayLow ?: q.dayLow,
+                                yearHigh = day.yearHigh ?: q.yearHigh, yearLow = day.yearLow ?: q.yearLow,
                             )
                             // Gold and silver keep the live spot price; the range's % move (from the
                             // futures chart) is applied to it.
